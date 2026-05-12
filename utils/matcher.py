@@ -1,9 +1,10 @@
 import json
 import re
-from groq import Groq
+import time
+from groq import Groq, APIConnectionError, RateLimitError
 from config import GROQ_API_KEY, LLM_MODEL, LLM_TEMPERATURE, MAX_TOKENS
 
-# Groq client
+# ── Groq client ───────────────────────────────────────────
 client = Groq(api_key=GROQ_API_KEY)
 
 SYSTEM_PROMPT = """You are an expert HR recruiter and resume analyst.
@@ -30,39 +31,63 @@ Respond ONLY with a valid JSON object in this exact format:
 }}"""
 
 
-def score_resume(resume_text: str, job_description: str) -> dict:
-    """Score a single resume against a job description using Groq."""
-    response = client.chat.completions.create(
-        model=LLM_MODEL,
-        temperature=LLM_TEMPERATURE,
-        max_tokens=MAX_TOKENS,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user",   "content": USER_PROMPT.format(
-                resume_text=resume_text[:4000],
-                job_description=job_description[:2000],
-            )},
-        ],
-    )
+def score_resume(resume_text: str, job_description: str, retries: int = 3) -> dict:
+    """Score a single resume against a job description using Groq, with retries."""
 
-    raw     = response.choices[0].message.content
-    cleaned = re.sub(r"```json|```", "", raw).strip()
+    for attempt in range(1, retries + 1):
+        try:
+            response = client.chat.completions.create(
+                model=LLM_MODEL,
+                temperature=LLM_TEMPERATURE,
+                max_tokens=MAX_TOKENS,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user",   "content": USER_PROMPT.format(
+                        resume_text=resume_text[:4000],
+                        job_description=job_description[:2000],
+                    )},
+                ],
+            )
 
-    try:
-        result = json.loads(cleaned)
-    except json.JSONDecodeError:
-        result = {
-            "match_score":      0,
-            "summary":          "Could not parse response. Please retry.",
-            "matching_skills":  [],
-            "missing_skills":   [],
-            "experience_match": "Unknown",
-            "education_match":  "Unknown",
-            "recommendation":   "Review manually",
-            "reasons":          [raw[:300]],
-        }
+            raw     = response.choices[0].message.content
+            cleaned = re.sub(r"```json|```", "", raw).strip()
 
-    return result
+            try:
+                return json.loads(cleaned)
+            except json.JSONDecodeError:
+                return {
+                    "match_score":      0,
+                    "summary":          "Could not parse response. Please retry.",
+                    "matching_skills":  [],
+                    "missing_skills":   [],
+                    "experience_match": "Unknown",
+                    "education_match":  "Unknown",
+                    "recommendation":   "Review manually",
+                    "reasons":          [raw[:300]],
+                }
+
+        except APIConnectionError:
+            if attempt < retries:
+                wait = attempt * 3   # wait 3s, 6s between retries
+                print(f"Connection error — retrying in {wait}s (attempt {attempt}/{retries})...")
+                time.sleep(wait)
+            else:
+                return {
+                    "match_score":      0,
+                    "summary":          "Connection to Groq API failed after 3 attempts. Check your internet and retry.",
+                    "matching_skills":  [],
+                    "missing_skills":   [],
+                    "experience_match": "Unknown",
+                    "education_match":  "Unknown",
+                    "recommendation":   "Review manually",
+                    "reasons":          ["APIConnectionError — could not reach Groq API."],
+                }
+
+        except RateLimitError:
+            time.sleep(5)   # wait 5s if rate limited then retry
+            continue
+
+    return {}
 
 
 def batch_score_resumes(resumes: list, job_description: str) -> list:

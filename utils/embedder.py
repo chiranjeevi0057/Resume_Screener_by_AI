@@ -1,15 +1,14 @@
-from sentence_transformers import SentenceTransformer
+from fastembed import TextEmbedding
 from pinecone import Pinecone, ServerlessSpec
 from config import (
     PINECONE_API_KEY, PINECONE_INDEX_NAME,
-    PINECONE_DIMENSION, PINECONE_METRIC,
-    EMBEDDING_MODEL, TOP_K_RESULTS
+    PINECONE_DIMENSION, PINECONE_METRIC, TOP_K_RESULTS
 )
 
-# Local embedding model (free, no API key needed)
-embedding_model = SentenceTransformer(EMBEDDING_MODEL)
+# ── Local embedding model (lightweight, no torchvision needed) ──
+embedding_model = TextEmbedding("BAAI/bge-small-en-v1.5")  # 384 dims, fast
 
-# Pinecone client
+# ── Pinecone client ────────────────────────────────────────────
 pinecone_client = Pinecone(api_key=PINECONE_API_KEY)
 
 
@@ -28,12 +27,12 @@ def get_or_create_index():
 
 def embed_text(text: str) -> list:
     """Return embedding vector for a single string."""
-    return embedding_model.encode(text).tolist()
+    return list(list(embedding_model.embed([text]))[0])
 
 
 def embed_batch(texts: list) -> list:
     """Return embeddings for a list of strings."""
-    return embedding_model.encode(texts).tolist()
+    return [list(vec) for vec in embedding_model.embed(texts)]
 
 
 def upsert_resume(resume_id: str, chunks: list, index=None):

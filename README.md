@@ -1,8 +1,7 @@
 # AI-Powered Resume Screening System with RAG Pipeline
 
+🚀 Live Demo: https://resumescreenerbyai-nekspvqpyscwbhzqub4rya.streamlit.app/
 An intelligent resume screening system that automatically matches resumes to job descriptions using a RAG (Retrieval-Augmented Generation) pipeline. The system scores each candidate with a match percentage, identifies skill gaps, and provides hire/reject recommendations — all powered by free, open-source tools.
-
----
 
 ## Project Summary
 
